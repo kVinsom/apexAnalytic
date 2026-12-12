@@ -84,7 +84,7 @@ jobs:
           name: integration-evidence
           path: compose.log
   staging-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       APP_IMAGE: 'apexanalytic:${{ github.sha }}'
