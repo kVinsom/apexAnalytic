@@ -1,0 +1,17 @@
+{
+  "properties": {
+    "@timestamp": {"type": "alias", "path": "event.@timestamp"},
+    "site_id": {"type": "alias", "path": "event.site_id"},
+    "message": {"type": "alias", "path": "event.message"},
+    "service": {"properties": {"name": {"type": "alias", "path": "event.service.name"}}},
+    "host": {"properties": {"id": {"type": "alias", "path": "event.host.id"}}},
+    "log": {"properties": {"level": {"type": "alias", "path": "event.log.level"}}},
+    "apex": {"properties": {"log_type": {"type": "alias", "path": "event.apex.log_type"}}},
+    "event": {"properties": {
+      "id": {"type": "alias", "path": "event.event.id"},
+      "created": {"type": "alias", "path": "event.event.created"},
+      "dataset": {"type": "alias", "path": "event.event.dataset"},
+      "ingested": {"type": "alias", "path": "received"}
+    }}
+  }
+}

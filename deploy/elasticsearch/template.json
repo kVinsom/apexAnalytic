@@ -1,0 +1,164 @@
+{
+    "index_patterns":  [
+                           "apex-v1-*"
+                       ],
+    "priority":  100,
+    "version":  1,
+    "template":  {
+                     "settings":  {
+                                      "number_of_shards":  1,
+                                      "number_of_replicas":  0,
+                                      "refresh_interval":  "5s"
+                                  },
+                     "mappings":  {
+                                      "dynamic":  "strict",
+                                      "properties":  {
+                                                         "version":  {
+                                                                         "type":  "integer"
+                                                                     },
+                                                         "id":  {
+                                                                    "type":  "keyword"
+                                                                },
+                                                         "fingerprint":  {
+                                                                             "type":  "keyword"
+                                                                         },
+                                                         "index":  {
+                                                                       "type":  "keyword"
+                                                                   },
+                                                         "received":  {
+                                                                          "type":  "date_nanos"
+                                                                      },
+                                                         "replay_count":  {
+                                                                              "type":  "integer"
+                                                                          },
+                                                         "event":  {
+                                                                       "properties":  {
+                                                                                          "schema_version":  {
+                                                                                                                 "type":  "integer"
+                                                                                                             },
+                                                                                          "@timestamp":  {
+                                                                                                             "type":  "date_nanos"
+                                                                                                         },
+                                                                                          "site_id":  {
+                                                                                                          "type":  "keyword"
+                                                                                                      },
+                                                                                          "service":  {
+                                                                                                          "properties":  {
+                                                                                                                             "name":  {
+                                                                                                                                          "type":  "keyword"
+                                                                                                                                      }
+                                                                                                                         }
+                                                                                                      },
+                                                                                          "host":  {
+                                                                                                       "properties":  {
+                                                                                                                          "id":  {
+                                                                                                                                     "type":  "keyword"
+                                                                                                                                 }
+                                                                                                                      }
+                                                                                                   },
+                                                                                          "event":  {
+                                                                                                        "properties":  {
+                                                                                                                           "id":  {
+                                                                                                                                      "type":  "keyword"
+                                                                                                                                  },
+                                                                                                                           "created":  {
+                                                                                                                                           "type":  "date_nanos"
+                                                                                                                                       },
+                                                                                                                           "dataset":  {
+                                                                                                                                           "type":  "keyword"
+                                                                                                                                       }
+                                                                                                                       }
+                                                                                                    },
+                                                                                          "apex":  {
+                                                                                                       "properties":  {
+                                                                                                                          "log_type":  {
+                                                                                                                                           "type":  "keyword"
+                                                                                                                                       }
+                                                                                                                      }
+                                                                                                   },
+                                                                                          "log":  {
+                                                                                                      "properties":  {
+                                                                                                                         "level":  {
+                                                                                                                                       "type":  "keyword"
+                                                                                                                                   }
+                                                                                                                     }
+                                                                                                  },
+                                                                                          "message":  {
+                                                                                                          "type":  "text"
+                                                                                                      },
+                                                                                          "request_id":  {
+                                                                                                             "type":  "keyword"
+                                                                                                         },
+                                                                                          "trace_id":  {
+                                                                                                           "type":  "keyword"
+                                                                                                       },
+                                                                                          "attributes":  {
+                                                                                                             "type":  "flattened",
+                                                                                                             "depth_limit":  8
+                                                                                                         },
+                                                                                          "id":  {
+                                                                                                     "type":  "alias",
+                                                                                                     "path":  "event.event.id"
+                                                                                                 },
+                                                                                          "created":  {
+                                                                                                          "type":  "alias",
+                                                                                                          "path":  "event.event.created"
+                                                                                                      },
+                                                                                          "dataset":  {
+                                                                                                          "type":  "alias",
+                                                                                                          "path":  "event.event.dataset"
+                                                                                                      },
+                                                                                          "ingested":  {
+                                                                                                           "type":  "alias",
+                                                                                                           "path":  "received"
+                                                                                                       }
+                                                                                      }
+                                                                   },
+                                                         "@timestamp":  {
+                                                                            "type":  "alias",
+                                                                            "path":  "event.@timestamp"
+                                                                        },
+                                                         "site_id":  {
+                                                                         "type":  "alias",
+                                                                         "path":  "event.site_id"
+                                                                     },
+                                                         "message":  {
+                                                                         "type":  "alias",
+                                                                         "path":  "event.message"
+                                                                     },
+                                                         "service":  {
+                                                                         "properties":  {
+                                                                                            "name":  {
+                                                                                                         "type":  "alias",
+                                                                                                         "path":  "event.service.name"
+                                                                                                     }
+                                                                                        }
+                                                                     },
+                                                         "host":  {
+                                                                      "properties":  {
+                                                                                         "id":  {
+                                                                                                    "type":  "alias",
+                                                                                                    "path":  "event.host.id"
+                                                                                                }
+                                                                                     }
+                                                                  },
+                                                         "log":  {
+                                                                     "properties":  {
+                                                                                        "level":  {
+                                                                                                      "type":  "alias",
+                                                                                                      "path":  "event.log.level"
+                                                                                                  }
+                                                                                    }
+                                                                 },
+                                                         "apex":  {
+                                                                      "properties":  {
+                                                                                         "log_type":  {
+                                                                                                          "type":  "alias",
+                                                                                                          "path":  "event.apex.log_type"
+                                                                                                      }
+                                                                                     }
+                                                                  }
+                                                     }
+                                  }
+                 }
+}

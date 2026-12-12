@@ -1,0 +1,6 @@
+.git
+.idea
+.cache
+artifacts
+docs/apexAnalytic-implementation-plan.zip
+.env

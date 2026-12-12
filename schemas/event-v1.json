@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:apexanalytic:event:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "@timestamp", "site_id", "service", "host", "event", "apex", "log", "message"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "@timestamp": {"type": "string", "format": "date-time"},
+    "site_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "service": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 128}}},
+    "host": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 128}}},
+    "event": {"type": "object", "additionalProperties": false, "required": ["id", "created", "dataset"], "properties": {
+      "id": {"type": "string", "minLength": 1, "maxLength": 128},
+      "created": {"type": "string", "format": "date-time"},
+      "dataset": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+    }},
+    "apex": {"type": "object", "additionalProperties": false, "required": ["log_type"], "properties": {"log_type": {"enum": ["access", "application", "frontend", "infrastructure", "security", "audit"]}}},
+    "log": {"type": "object", "additionalProperties": false, "required": ["level"], "properties": {"level": {"type": "string", "minLength": 1, "maxLength": 128}}},
+    "message": {"type": "string", "maxLength": 32768},
+    "request_id": {"type": "string", "maxLength": 128},
+    "trace_id": {"type": "string", "maxLength": 128},
+    "attributes": {"type": "object", "maxProperties": 128}
+  }
+}

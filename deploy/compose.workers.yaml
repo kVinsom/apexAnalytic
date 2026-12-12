@@ -1,0 +1,5 @@
+services:
+  indexer:
+    image: '${WORKER_IMAGE:?Set immutable WORKER_IMAGE}'
+  indexer-audit:
+    image: '${WORKER_IMAGE:?Set immutable WORKER_IMAGE}'

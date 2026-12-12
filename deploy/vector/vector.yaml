@@ -1,0 +1,50 @@
+data_dir: /var/lib/vector
+sources:
+  internal:
+    type: internal_metrics
+  files:
+    type: file
+    include: ['${APEX_SOURCE_GLOB:-/logs/*.ndjson}']
+    ignore_checkpoints: ${APEX_RESCAN_RETAINED:-false}
+    read_from: beginning
+    max_line_bytes: 65536
+transforms:
+  parse:
+    type: remap
+    inputs: [files]
+    source: '. = parse_json!(.message)'
+sinks:
+  metrics:
+    type: prometheus_exporter
+    inputs: [internal]
+    address: 0.0.0.0:9598
+  central:
+    type: http
+    acknowledgements:
+      enabled: true
+    inputs: [parse]
+    uri: '${APEX_RECEIVER_URI:-http://receiver:8080/v1/events}'
+    tls:
+      ca_file: '${APEX_TLS_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}'
+    method: post
+    auth:
+      strategy: bearer
+      token: '${APEX_AGENT_TOKEN}'
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    compression: gzip
+    request:
+      headers:
+        Content-Type: application/x-ndjson
+      timeout_secs: 35
+      concurrency: 1
+    batch:
+      max_events: 128
+      max_bytes: 524288
+      timeout_secs: 1
+    buffer:
+      type: disk
+      max_size: 27000000000
+      when_full: block

@@ -1,0 +1,203 @@
+name: apexanalytic
+services:
+  kafka-storage:
+    image: apache/kafka:4.1.2
+    user: '0:0'
+    entrypoint: [/bin/bash, -c, 'chown 1000:1000 /data']
+    volumes: [kafka-data:/data]
+  kafka:
+    image: apache/kafka:4.1.2
+    depends_on:
+      kafka-storage: {condition: service_completed_successfully}
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_MESSAGE_MAX_BYTES: 2097152
+    volumes: [kafka-data:/tmp/kraft-combined-logs]
+    ports: ['127.0.0.1:19092:9094']
+    healthcheck:
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null']
+      interval: 10s
+      timeout: 10s
+      retries: 20
+  topics:
+    image: apache/kafka:4.1.2
+    depends_on:
+      kafka: {condition: service_healthy}
+    volumes: ['./deploy/kafka/topics.sh:/topics.sh:ro']
+    entrypoint: [/bin/bash, /topics.sh]
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      path.repo: /snapshots
+    depends_on:
+      snapshot-storage: {condition: service_completed_successfully}
+    ports: ['127.0.0.1:9200:9200']
+    volumes: [es-data:/usr/share/elasticsearch/data, snapshots:/snapshots]
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS localhost:9200/_cluster/health >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+  es-init:
+    image: curlimages/curl:8.12.1
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    volumes: ['./deploy/elasticsearch/template.json:/template.json:ro']
+    command: ['-fsS', '-XPUT', 'http://elasticsearch:9200/_index_template/apex-v1', '-H', 'Content-Type: application/json', '--data-binary', '@/template.json']
+  snapshot-storage:
+    image: alpine:3.22.2
+    entrypoint: [sh, -c, 'chown 1000:1000 /snapshots']
+    volumes: [snapshots:/snapshots]
+  receiver:
+    build: {context: ., dockerfile: deploy/Dockerfile}
+    image: '${APP_IMAGE:-apexanalytic:${REVISION:-dev}}'
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      AGENTS_JSON: '${AGENTS_JSON:?Set AGENTS_JSON in .env using .env.example}'
+      ADMIN_LISTEN: ':9090'
+      ADMIN_TOKEN: '${ADMIN_TOKEN:-}'
+    depends_on:
+      topics: {condition: service_completed_successfully}
+    stop_grace_period: 40s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    ports: ['127.0.0.1:8080:8080']
+  indexer:
+    image: '${APP_IMAGE:-apexanalytic:${REVISION:-dev}}'
+    build: {context: ., dockerfile: deploy/Dockerfile}
+    entrypoint: [indexer]
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      ES_URL: http://elasticsearch:9200
+      KAFKA_TOPICS: apex.events.v1
+      ADMIN_LISTEN: ':9090'
+      ADMIN_TOKEN: '${ADMIN_TOKEN:-}'
+    depends_on:
+      topics: {condition: service_completed_successfully}
+      es-init: {condition: service_completed_successfully}
+    stop_grace_period: 40s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  indexer-audit:
+    image: '${APP_IMAGE:-apexanalytic:${REVISION:-dev}}'
+    build: {context: ., dockerfile: deploy/Dockerfile}
+    entrypoint: [indexer]
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      ES_URL: http://elasticsearch:9200
+      KAFKA_TOPICS: apex.audit.v1
+      KAFKA_GROUP: apex-audit-indexer-v1
+      ADMIN_LISTEN: ':9090'
+    depends_on:
+      topics: {condition: service_completed_successfully}
+      es-init: {condition: service_completed_successfully}
+    stop_grace_period: 40s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports: ['127.0.0.1:5601:5601']
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+  vector:
+    image: timberio/vector:0.45.0-debian
+    profiles: [agent]
+    environment:
+      APEX_AGENT_TOKEN: '${APEX_AGENT_TOKEN:-}'
+      APEX_SOURCE_GLOB: '${APEX_SOURCE_GLOB:-/logs/*.ndjson}'
+      APEX_RESCAN_RETAINED: '${APEX_RESCAN_RETAINED:-false}'
+    volumes: ['./deploy/vector/vector.yaml:/etc/vector/vector.yaml:ro', 'vector-data:/var/lib/vector', './fixtures:/logs:ro']
+    depends_on: [receiver]
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    profiles: [monitoring]
+    volumes: ['./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro', './deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro']
+    ports: ['127.0.0.1:9091:9090']
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: [monitoring]
+    volumes: ['./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro', 'alert-data:/alertmanager']
+    ports: ['127.0.0.1:9093:9093']
+  ops-storage:
+    image: alpine:3.22.2
+    profiles: [monitoring]
+    entrypoint: [sh, -c, 'chown 10001:10001 /data']
+    volumes: [ops-data:/data]
+  ops:
+    image: '${APP_IMAGE:-apexanalytic:${REVISION:-dev}}'
+    build: {context: ., dockerfile: deploy/Dockerfile}
+    profiles: [monitoring]
+    entrypoint: [ops]
+    environment:
+      APEX_AGENT_TOKEN: '${APEX_AGENT_TOKEN:-}'
+      KAFKA_BROKERS: kafka:9092
+    volumes: [ops-data:/data]
+    depends_on:
+      ops-storage: {condition: service_completed_successfully}
+    ports: ['127.0.0.1:9095:9095']
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    profiles: [monitoring]
+    depends_on:
+      kafka: {condition: service_healthy}
+    command: ['--kafka.server=kafka:9092', '--topic.filter=^apex\.(events|audit|dlq)\.v1$', '--group.filter=^apex-(indexer-v1|audit-indexer-v1)$']
+  es-exporter:
+    image: quay.io/prometheuscommunity/elasticsearch-exporter:v1.9.0
+    profiles: [monitoring]
+    command: ['--es.uri=http://elasticsearch:9200', '--es.all', '--es.indices']
+  node-exporter:
+    image: prom/node-exporter:v1.9.0
+    profiles: [monitoring]
+    command: ['--path.rootfs=/host']
+    volumes: ['/:/host:ro']
+  postgres:
+    image: postgres:17.4-alpine
+    profiles: [testing]
+    environment:
+      POSTGRES_DB: apex_fixture
+      POSTGRES_USER: apex_fixture
+      POSTGRES_PASSWORD: fixture-only-local-password
+    ports: ['127.0.0.1:${APEX_FIXTURE_POSTGRES_PORT:-15432}:5432']
+    volumes: [postgres-fixture:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U apex_fixture -d apex_fixture']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  retention:
+    image: '${APP_IMAGE:-apexanalytic:dev}'
+    profiles: [maintenance]
+    entrypoint: [storage]
+    command: ['-es', 'http://elasticsearch:9200', '-action', retention, '-days', '30', '-apply', '-interval', 24h]
+  snapshots:
+    image: '${APP_IMAGE:-apexanalytic:dev}'
+    profiles: [maintenance]
+    entrypoint: [storage]
+    command: ['-es', 'http://elasticsearch:9200', '-action', snapshot, '-init-local-repository', '-apply', '-interval', 24h]
+volumes:
+  kafka-data:
+  es-data:
+  vector-data:
+  snapshots:
+  alert-data:
+  ops-data:
+  postgres-fixture:

@@ -1,0 +1,22 @@
+log_format mock_access escape=json '{"timestamp":"$upstream_http_x_mock_timestamp",'
+  '"event_id":"$upstream_http_x_mock_event_id","status":$status,'
+  '"method":"$request_method","path":"$uri","request_id":"$upstream_http_x_mock_request_id",'
+  '"duration_seconds":"$request_time"}';
+map $upstream_http_x_mock_event_id $mock_record {
+  ""      0;
+  default 1;
+}
+resolver 127.0.0.11 valid=5s ipv6=off;
+upstream mock_backend {
+  zone mock_backend 64k;
+  server ${MOCK_BACKEND}:8080 resolve;
+}
+server {
+  listen 8080;
+  access_log /access/access.json mock_access if=$mock_record;
+  client_max_body_size 16k;
+  location / {
+    proxy_pass http://mock_backend;
+    proxy_read_timeout 20s;
+  }
+}

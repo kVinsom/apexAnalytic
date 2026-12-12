@@ -1,0 +1,74 @@
+name: stage-local-release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Local candidate version, such as v0.1.0-rc.1
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: local-release
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGENTS_JSON: '[{"token":"ci-only-credential-at-least-32-bytes","site":"demo"}]'
+      APEX_AGENT_TOKEN: ci-only-credential-at-least-32-bytes
+      APP_IMAGE: 'apexanalytic:${{ github.sha }}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.27.5'}
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Stage image and source manifest
+        run: go run ./cmd/deploy -build-only -image "$APP_IMAGE" -manifest artifacts/release-manifest.json
+      - name: Binary image vulnerability check
+        run: |
+          docker create --name apex-image-audit "$APP_IMAGE"
+          docker cp apex-image-audit:/usr/local/bin/receiver artifacts/receiver-linux
+          docker rm apex-image-audit
+          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -mode=binary artifacts/receiver-linux
+      - name: Start dependencies and workers
+        run: docker compose up -d receiver indexer indexer-audit
+      - name: Blue-green deployment and controlled rollback
+        run: |
+          go run ./cmd/deploy -image "$APP_IMAGE"
+          go run ./cmd/deploy -image "$APP_IMAGE"
+          go run ./cmd/deploy -rollback
+          go run ./cmd/deploy -workers -image "$APP_IMAGE"
+      - name: Reconciled arrival-rate smoke load
+        run: go run ./cmd/loadtest -rate 100 -duration 30s -ledger artifacts/smoke.ndjson -report artifacts/smoke.json
+      - name: Stage reproducible image artifact
+        run: |
+          docker image save -o artifacts/apexanalytic.tar "$APP_IMAGE"
+          sha256sum artifacts/apexanalytic.tar > artifacts/apexanalytic.tar.sha256
+      - name: Check image OS packages
+        run: |
+          docker run --rm --mount "type=bind,source=$PWD/artifacts,target=/artifacts" \
+            ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /artifacts/apexanalytic.tar --scanners vuln --pkg-types os \
+            --severity HIGH,CRITICAL --exit-code 1 --format json --output /artifacts/os-vulnerabilities.json
+      - name: Stage versioned install bundle
+        shell: pwsh
+        env:
+          CANDIDATE_VERSION: ${{ inputs.version }}
+        run: |
+          ./scripts/package-staging.ps1 -Version $env:CANDIDATE_VERSION -BuildManifest artifacts/release-manifest.json -OutputDirectory artifacts/install-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apexanalytic-${{ github.sha }}
+          path: artifacts/
+      - name: Preserve diagnostic logs
+        if: failure()
+        run: docker compose logs --no-color > artifacts/compose.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: release-failure-evidence
+          path: artifacts/

@@ -1,0 +1,87 @@
+groups:
+  - name: delivery
+    rules:
+      - alert: ApexDeliveryFailure
+        expr: increase(apex_failed_total[5m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Delivery failing; inspect Kafka/ES before retention expires'
+          runbook: docs/operations.md
+      - alert: ApexQuarantineGrowth
+        expr: increase(apex_quarantined_total[5m]) > 0
+        annotations:
+          summary: 'Quarantined events need intervention'
+      - alert: ApexNotReady
+        expr: apex_ready == 0 or up{job="apex"} == 0
+        for: 1m
+        annotations:
+          summary: 'Check dependency health and ingestion canary'
+      - alert: ApexRetentionHeadroom
+        expr: apex_retention_headroom_seconds < 86400
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 'On-call: pending work approaches retention expiry; expand storage or restore sink'
+          runbook: docs/operations.md
+      - alert: ApexOldPending
+        expr: apex_oldest_pending_age_seconds > 600
+        for: 1m
+        annotations:
+          summary: 'On-call: investigate oldest pending record, not only aggregate lag'
+      - alert: ApexBacklogGrowing
+        expr: delta(kafka_consumergroup_lag_sum[5m]) > 1000
+        for: 2m
+        annotations:
+          summary: 'On-call: backlog grows; check ES throughput and Kafka retention budget'
+      - alert: ApexBrokerReplicas
+        expr: kafka_topic_partition_under_replicated_partition > 0
+        for: 1m
+        annotations:
+          summary: 'On-call: Kafka replicas unhealthy; restore ISR before another failure'
+      - alert: ApexDiskHeadroom
+        expr: node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.2
+        for: 2m
+        annotations:
+          summary: 'On-call: less than 20 percent disk free; expand before delivery blocks'
+      - alert: ApexAuthenticationFailure
+        expr: increase(apex_auth_failures_total[5m]) > 0
+        annotations:
+          summary: 'On-call: inspect credential rotation and agent source retention immediately'
+      - alert: ApexCanaryMissing
+        expr: time() - apex_canary_last_success_timestamp_seconds > 90 or up{job="canary"} == 0
+        for: 30s
+        annotations:
+          summary: 'On-call: delivery is not demonstrably searchable; run visibility canary'
+      - alert: ApexSourceSilence
+        expr: time() - apex_last_accepted_timestamp_seconds > 300 and apex_last_accepted_timestamp_seconds > 0
+        for: 1m
+        annotations:
+          summary: 'On-call: receiver has accepted no events for five minutes'
+      - alert: ApexDLQRetentionAge
+        expr: apex_dlq_oldest_retained_age_seconds > 2419200
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 'On-call: retained DLQ history approaches 30-day expiry; reconcile replay ledgers and archive unresolved events'
+      - alert: ApexDLQSampleUnavailable
+        expr: apex_dlq_sample_ok == 0 or time() - apex_dlq_sample_last_success_timestamp_seconds > 90
+        for: 1m
+        annotations:
+          summary: 'On-call: verify retained DLQ offsets and sampler connectivity'
+      - alert: ApexVectorDrops
+        expr: increase(vector_component_discarded_events_total[5m]) > 0
+        annotations:
+          summary: 'On-call: Vector discarded events; reconcile retained source files'
+      - alert: ApexVectorUnavailable
+        expr: up{job="vector"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: 'On-call: source collection is unavailable; restore Vector before retained files or disk buffer expire'
+          runbook: docs/operations.md
+      - alert: ApexVectorBufferPressure
+        expr: vector_buffer_byte_size > 21600000000
+        for: 1m
+        annotations:
+          summary: 'On-call: Vector disk buffer exceeds 80 percent; restore downstream before source retention expires'

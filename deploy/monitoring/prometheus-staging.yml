@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+rule_files: [/etc/prometheus/alerts.yml]
+scrape_configs:
+  - job_name: apex
+    static_configs:
+      - targets: [receiver:9090, indexer:9090, indexer-audit:9090]
+  - job_name: kafka
+    static_configs:
+      - targets: [kafka-exporter:9308]
+  - job_name: elasticsearch
+    static_configs:
+      - targets: [es-exporter:9114]
+  - job_name: host
+    static_configs:
+      - targets: [node-exporter:9100]
+  - job_name: vector
+    static_configs:
+      - targets: [vector-primary:9598]
+        labels: {site: mock-primary}
+      - targets: [vector-protected:9598]
+        labels: {site: mock-protected}
+  - job_name: canary
+    static_configs:
+      - targets: [ops:9095]
