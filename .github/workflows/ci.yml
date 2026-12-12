@@ -83,6 +83,33 @@ jobs:
         with:
           name: integration-evidence
           path: compose.log
+  staging-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_IMAGE: 'apexanalytic:${{ github.sha }}'
+      APEX_STAGE_NGINX_IMAGE: 'nginx:1.28.0-alpine'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.27.5'}
+      - uses: actions/setup-node@v6
+        with: {node-version: '24'}
+      - name: Exercise real browser telemetry through staging
+        run: |
+          npm install --prefix "$RUNNER_TEMP/apex-browser" --no-audit --no-fund --save-exact playwright@1.60.0
+          node "$RUNNER_TEMP/apex-browser/node_modules/playwright/cli.js" install --with-deps --only-shell chromium
+          docker build -f deploy/Dockerfile -t "$APP_IMAGE" .
+          pwsh -NoProfile -File scripts/staging.ps1 -Action Init
+          trap 'pwsh -NoProfile -File scripts/staging.ps1 -Action Stop' EXIT
+          pwsh -NoProfile -File scripts/staging.ps1 -Action Up -Prebuilt
+          NODE_PATH="$RUNNER_TEMP/apex-browser/node_modules" node scripts/test-staging-browser.cjs http://localhost:18081 http://localhost:18082
+          pwsh -NoProfile -File scripts/staging.ps1 -Action Scenario -Browser -Evidence artifacts/browser-scenario
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-scenario
+          path: artifacts/browser-scenario/
   powershell:
     runs-on: windows-latest
     steps:
