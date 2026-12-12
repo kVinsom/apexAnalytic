@@ -26,6 +26,22 @@ jobs:
       - run: go test ./internal/elasticsearch -fuzz=FuzzBulkResponse -fuzztime=10s
       - run: go build ./cmd/...
       - run: docker build -f deploy/Dockerfile -t apexanalytic:${{ github.sha }} .
+      - name: Record runtime build evidence
+        env:
+          APP_IMAGE: 'apexanalytic:${{ github.sha }}'
+        run: |
+          mkdir -p runtime-evidence runtime-binaries
+          container=$(docker create "$APP_IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/usr/local/bin/." runtime-binaries/
+          (cd runtime-binaries && sha256sum ./*) > runtime-evidence/binaries.sha256
+          docker image inspect --format '{{json .RootFS.Layers}}' "$APP_IMAGE" > runtime-evidence/layers.json
+          docker image inspect --format '{{json .Config}}' "$APP_IMAGE" > runtime-evidence/config.json
+          docker run --rm --entrypoint apk "$APP_IMAGE" info -v | sort > runtime-evidence/os-packages.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-build-evidence
+          path: runtime-evidence/
       - run: docker run --rm -v "$PWD/deploy/vector:/etc/vector:ro" -e APEX_AGENT_TOKEN=ci-secret-not-used timberio/vector:0.45.0-debian validate --no-environment /etc/vector/vector.yaml
       - name: Start real dependencies
         env:
@@ -71,7 +87,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - shell: powershell
-        run: |
-          ./scripts/test-benchmark-evidence.ps1
-          ./scripts/test-recover-source.ps1
+      - name: Check benchmark evidence
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-benchmark-evidence.ps1
+      - name: Check retained source recovery
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-recover-source.ps1
