@@ -169,6 +169,9 @@ func initRuntime(dir string, seed uint64, start string) (result error) {
 	if err := deploy.EnsureLocalCertificate(certs, "staging-ingress"); err != nil {
 		return err
 	}
+	if err := os.Chmod(filepath.Join(certs, "cert.pem"), 0644); err != nil {
+		return fmt.Errorf("make staging trust root readable by collectors: %w", err)
+	}
 	f, err := os.OpenFile(filepath.Join(dir, "staging.env"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
