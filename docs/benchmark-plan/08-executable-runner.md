@@ -65,13 +65,16 @@ component and real dependency inventories, the generator, and a five-second
 rotating-credential smoke with resource sampling, then cleans up.
 
 Use `-OrdinaryOnly` in a fresh directory to repeat BEN-24 directly after
-correctness, candidate build and warmup. It runs the same 30-minute workload
-and acceptance gates as the full sequence. `ordinary-passed` records that
+correctness, candidate build and warmup. It uses the single-broker fixture and
+runs the same 30-minute workload and acceptance gates as the full sequence.
+`ordinary-passed` records that
 outcome. The load report includes scheduled events and scheduler misses
 separately from generated-event overflow.
 
 Each run reserves a new directory and saves source hashes, toolchain, commands,
 stage results, stdout/stderr, profiles, ledgers and resource/canary samples.
+Docker stats has a five-second collection budget. A missed Docker sample
+records an error alongside the Prometheus and search-canary results.
 The full Windows run holds a temporary system wake request for its lifetime.
 `status.json` distinguishes running, failed, preflight-passed and complete.
 Creating an empty `STOP` file in that directory requests cancellation of only

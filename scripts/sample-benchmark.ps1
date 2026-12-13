@@ -21,9 +21,29 @@ try {
 } catch { $sample.CanaryError=$_.Exception.Message }
 $sample.CanaryFinishedUTC=[DateTimeOffset]::UtcNow.ToString('o')
 try {
-  $stats=& $Docker stats --no-stream --format '{{json .}}' apexanalytic-receiver-1 apexanalytic-indexer-1 apexanalytic-indexer-audit-1 apexanalytic-kafka-1 apexanalytic-elasticsearch-1 apexanalytic-vector-1
-  if ($LASTEXITCODE -eq 0) {
-    $sample.Docker=@($stats | ForEach-Object { $_ | ConvertFrom-Json })
+  $start = [Diagnostics.ProcessStartInfo]::new()
+  $start.FileName = $Docker
+  $start.Arguments = 'stats --no-stream --format "{{json .}}" apexanalytic-receiver-1 apexanalytic-indexer-1 apexanalytic-indexer-audit-1 apexanalytic-kafka-1 apexanalytic-elasticsearch-1 apexanalytic-vector-1'
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.RedirectStandardOutput = $true
+  $start.RedirectStandardError = $true
+  $stats = [Diagnostics.Process]::Start($start)
+  try {
+    $output = $stats.StandardOutput.ReadToEndAsync()
+    $errors = $stats.StandardError.ReadToEndAsync()
+    if (-not $stats.WaitForExit(5000)) {
+      try { $stats.Kill() } catch [InvalidOperationException] {}
+      throw 'Docker stats exceeded five seconds'
+    }
+    if ($stats.ExitCode -ne 0) {
+      $errorText = $errors.GetAwaiter().GetResult().Trim()
+      throw "Docker stats exited with code $($stats.ExitCode). $errorText"
+    }
+    $sample.Docker = @($output.GetAwaiter().GetResult() -split '\r?\n' |
+      Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+  } finally {
+    $stats.Dispose()
   }
 } catch { $sample.ResourceError=$_.Exception.Message }
 $sample | ConvertTo-Json -Depth 15 -Compress

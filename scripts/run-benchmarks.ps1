@@ -39,6 +39,7 @@ $results=New-Object Collections.Generic.List[object]
 $initialC=[IO.DriveInfo]::new('C:/').AvailableFreeSpace
 $initialD=[IO.DriveInfo]::new('D:/').AvailableFreeSpace
 $fixturesStarted=$false
+$quorumStarted=$false
 $keepAwake=$false
 $stageName='prepare'
 $stopPath=Join-Path $runPath 'STOP'
@@ -182,7 +183,9 @@ function Restore-ESFault([string]$Name,[switch]$Cleanup){
  $script:esFault=$null
 }
 function Start-Fixtures {
- foreach($project in @('apexanalytic','apexanalytic-ha')){
+ $projects = @('apexanalytic')
+ if (-not $OrdinaryOnly) { $projects += 'apexanalytic-ha' }
+ foreach($project in $projects){
   $ids=@(& $script:dockerExe ps -aq --filter "label=com.docker.compose.project=$project")
   if($LASTEXITCODE -ne 0){throw "Cannot enumerate local fixtures for $project"}
   if($ids.Count -eq 0){continue}
@@ -197,7 +200,10 @@ function Start-Fixtures {
  }
  $script:fixturesStarted=$true
  Run-Step 'start-fixtures' $script:dockerExe @('compose','--profile','testing','--profile','agent','--profile','monitoring','up','-d','--wait','--wait-timeout','180','receiver','indexer','indexer-audit','postgres','vector','prometheus','alertmanager','ops','kafka-exporter','es-exporter','node-exporter') 240
- Run-Step 'start-quorum' $script:dockerExe @('compose','-f','compose.ha.yaml','up','-d','--wait','--wait-timeout','180') 240
+ if (-not $OrdinaryOnly) {
+  $script:quorumStarted = $true
+  Run-Step 'start-quorum' $script:dockerExe @('compose','-f','compose.ha.yaml','up','-d','--wait','--wait-timeout','180') 240
+ }
 }
 
 function Reuse-ComponentResults([string]$PriorDirectory){
@@ -425,6 +431,24 @@ public static class BenchmarkPowerRequest {
 }finally{
   try{
    foreach($p in $children){try{if(-not $p.HasExited){& taskkill /PID $p.Id /T /F | Out-Null}}catch{}}
-   if($fixturesStarted){$priorPreference=$ErrorActionPreference;$ErrorActionPreference='Continue';try{& $dockerExe compose --profile testing --profile agent --profile monitoring stop *> (Join-Path $runPath 'cleanup-main.log');$mainExit=$LASTEXITCODE;& $dockerExe compose -f compose.ha.yaml stop *> (Join-Path $runPath 'cleanup-ha.log');$haExit=$LASTEXITCODE;$owned=@(& $dockerExe ps -q --filter label=com.docker.compose.project=apexanalytic);if($owned.Count -gt 0){& $dockerExe stop $owned *> (Join-Path $runPath 'cleanup-rollout.log')};@{MainExit=$mainExit;HAExit=$haExit;RetainedVolumesPreserved=$true;AtUTC=[DateTime]::UtcNow.ToString('o')}|ConvertTo-Json|Set-Content (Join-Path $runPath 'cleanup.json')}finally{$ErrorActionPreference=$priorPreference}}
+   if ($fixturesStarted) {
+    $priorPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+     & $dockerExe compose --profile testing --profile agent --profile monitoring stop *> (Join-Path $runPath 'cleanup-main.log')
+     $mainExit = $LASTEXITCODE
+     $haExit = 0
+     if ($quorumStarted) {
+      & $dockerExe compose -f compose.ha.yaml stop *> (Join-Path $runPath 'cleanup-ha.log')
+      $haExit = $LASTEXITCODE
+     }
+     $owned = @(& $dockerExe ps -q --filter label=com.docker.compose.project=apexanalytic)
+     if ($owned.Count -gt 0) { & $dockerExe stop $owned *> (Join-Path $runPath 'cleanup-rollout.log') }
+     @{MainExit=$mainExit;HAExit=$haExit;QuorumStarted=$quorumStarted;RetainedVolumesPreserved=$true;AtUTC=[DateTime]::UtcNow.ToString('o')} |
+      ConvertTo-Json | Set-Content (Join-Path $runPath 'cleanup.json')
+    } finally {
+     $ErrorActionPreference = $priorPreference
+    }
+   }
   }finally{if($keepAwake){[void][BenchmarkPowerRequest]::SetThreadExecutionState(2147483648)}}
 }
