@@ -101,7 +101,21 @@ jobs:
           node "$RUNNER_TEMP/apex-browser/node_modules/playwright/cli.js" install --with-deps --only-shell chromium
           docker build -f deploy/Dockerfile -t "$APP_IMAGE" .
           pwsh -NoProfile -File scripts/staging.ps1 -Action Init
-          trap 'pwsh -NoProfile -File scripts/staging.ps1 -Action Stop' EXIT
+          finish() {
+            result=$?
+            if (( result != 0 )); then
+              mkdir -p artifacts/browser-diagnostics
+              docker compose --env-file .cache/staging/staging.env -f compose.yaml -f compose.staging.yaml \
+                --profile testing --profile monitoring logs --no-color vector-primary vector-protected \
+                staging-ingress receiver indexer indexer-audit > artifacts/browser-diagnostics/compose.log || true
+              curl -sS -H 'Content-Type: application/json' \
+                --data '{"size":32,"_source":["id","fingerprint","event.site_id"]}' \
+                'http://localhost:19200/apex-v1-mock-*/_search' > artifacts/browser-diagnostics/indexed.json || true
+            fi
+            pwsh -NoProfile -File scripts/staging.ps1 -Action Stop
+            exit "$result"
+          }
+          trap finish EXIT
           pwsh -NoProfile -File scripts/staging.ps1 -Action Up -Prebuilt
           NODE_PATH="$RUNNER_TEMP/apex-browser/node_modules" node scripts/test-staging-browser.cjs http://localhost:18081 http://localhost:18082
           mkdir -p artifacts
@@ -110,7 +124,9 @@ jobs:
         if: always()
         with:
           name: browser-scenario
-          path: artifacts/browser-scenario/
+          path: |
+            artifacts/browser-scenario/
+            artifacts/browser-diagnostics/
   staging-kafka-acls:
     runs-on: ubuntu-latest
     timeout-minutes: 10
