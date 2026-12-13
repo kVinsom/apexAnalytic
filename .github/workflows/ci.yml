@@ -133,6 +133,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-staging-kafka-acls.sh
+  staging-rollout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APEX_PROXY_IMAGE: nginx:1.28.0-alpine
+      AGENTS_JSON: '[{"token":"ci-only-credential-at-least-32-bytes","site":"demo"}]'
+      APEX_AGENT_TOKEN: ci-only-credential-at-least-32-bytes
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.27.5'}
+      - run: bash scripts/test-staging-rollout.sh 595976f14aaef37b4231eeb6c1b5da500137c3d2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-rollout
+          path: artifacts/staging-rollout/
   powershell:
     runs-on: windows-latest
     steps:
