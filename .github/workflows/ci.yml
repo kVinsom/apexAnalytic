@@ -104,6 +104,7 @@ jobs:
           trap 'pwsh -NoProfile -File scripts/staging.ps1 -Action Stop' EXIT
           pwsh -NoProfile -File scripts/staging.ps1 -Action Up -Prebuilt
           NODE_PATH="$RUNNER_TEMP/apex-browser/node_modules" node scripts/test-staging-browser.cjs http://localhost:18081 http://localhost:18082
+          mkdir -p artifacts
           pwsh -NoProfile -File scripts/staging.ps1 -Action Scenario -Browser -Evidence artifacts/browser-scenario
       - uses: actions/upload-artifact@v4
         if: always()
